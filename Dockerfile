@@ -9,6 +9,7 @@ ENV NODE_ENV=production
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY --from=builder /app/node_modules ./node_modules
 COPY --chown=appuser:appgroup . .
+RUN mkdir -p /app/data-app && chown -R appuser:appgroup /app/data-app
 USER appuser
 EXPOSE 3003
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
