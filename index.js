@@ -1,13 +1,21 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const os = require('os');
 const menu = require('./data/menu.json');
 const { simpan, daftar, ambil, BUCKET } = require('./lib/storage');
 
 const app = express();
-require('./lib/auth')(app, { brand: 'Kedai Kopi Tepi Kanal', warna: '#7c4a1e', slogan: 'Kopi lokal Toraja dan Kalosi, diseduh pelan-pelan.', loginBg: '', aksi: {'/simpan':'Menyimpan transaksi'} });
+require('./lib/auth')(app, {
+  brand: 'Kedai Kopi Tepi Kanal',
+  warna: '#7c4a1e',
+  slogan: 'Kopi lokal Toraja dan Kalosi, diseduh pelan-pelan.',
+  loginBg: '',
+  aksi: { '/simpan': 'Menyimpan transaksi' },
+});
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(__dirname + '/public'));
+
 const PORT = process.env.KASIR_PORT || 3003;
 const HOST = process.env.KASIR_HOST || '0.0.0.0';
 const REPLIKA = os.hostname();
@@ -35,10 +43,34 @@ app.get('/', (req, res) => {
 });
 
 app.post('/simpan', async (req, res) => {
-  const item = menu.map(p => ({ ...p, qty: parseInt(req.body['q_' + p.kode] || 0, 10) })).filter(p => p.qty > 0);
-  if (!item.length) return res.status(400).send(halaman('<div class="msg err">Belum ada item dipilih. <a href="/">Kembali</a></div>', 'baru'));
-  const id = 'KOPI-' + Date.now();
-  const nota = { id, waktu: new Date().toISOString(), replika: REPLIKA, pelanggan: req.body.pelanggan, item, total: item.reduce((t, p) => t + p.harga * p.qty, 0) };
+  const pelanggan = String(req.body.pelanggan || '').trim();
+  if (!pelanggan) {
+    return res.status(400).send(halaman('<div class="msg err">Nama pelanggan wajib diisi. <a href="/">Kembali</a></div>', 'baru'));
+  }
+
+  const item = menu
+    .map(p => {
+      const rawQty = Number.parseInt(req.body['q_' + p.kode] ?? '0', 10);
+      const qty = Number.isNaN(rawQty) || rawQty < 0 ? 0 : rawQty;
+      return { ...p, qty };
+    })
+    .filter(p => p.qty > 0);
+
+  if (!item.length) {
+    return res.status(400).send(halaman('<div class="msg err">Belum ada item dipilih. <a href="/">Kembali</a></div>', 'baru'));
+  }
+
+  const suffix = crypto.randomBytes(3).toString('hex');
+  const id = `KOPI-${Date.now()}-${suffix}`;
+  const nota = {
+    id,
+    waktu: new Date().toISOString(),
+    replika: REPLIKA,
+    pelanggan,
+    item,
+    total: item.reduce((t, p) => t + p.harga * p.qty, 0),
+  };
+
   try {
     await simpan(`nota/${id}.json`, JSON.stringify(nota, null, 2), 'application/json');
     res.redirect('/?id=' + id);
@@ -50,9 +82,10 @@ app.post('/simpan', async (req, res) => {
 app.get('/riwayat', async (req, res) => {
   try {
     const objek = await daftar('nota/');
-    const baris = objek.slice(0, 50).map(o => { const id = o.Key.slice(5, -5);
-      return `<tr><td><a href="/nota/${id}">${id}</a></td><td>${new Date(o.LastModified).toLocaleString('id-ID')}</td></tr>`; }).join('')
-      || '<tr><td colspan="2">Belum ada transaksi.</td></tr>';
+    const baris = objek.slice(0, 50).map(o => {
+      const id = o.Key.slice(5, -5);
+      return `<tr><td><a href="/nota/${id}">${id}</a></td><td>${new Date(o.LastModified).toLocaleString('id-ID')}</td></tr>`;
+    }).join('') || '<tr><td colspan="2">Belum ada transaksi.</td></tr>';
     res.send(halaman(`<div class="page"><h3>Riwayat &middot; ${objek.length} transaksi</h3><table><tr><th>No. Nota</th><th>Waktu</th></tr>${baris}</table></div>`, 'riwayat'));
   } catch (e) {
     res.status(500).send(halaman(`<div class="msg err">Arsip tidak dapat dibaca. ${esc(e.name || '')}: ${esc(e.message)}</div>`, 'riwayat'));
@@ -68,7 +101,9 @@ app.get('/nota/:id', async (req, res) => {
       <div class="c">${esc(s.id)}<br>${new Date(s.waktu).toLocaleString('id-ID')}<br>Nama (dipanggil barista): ${esc(s.pelanggan)}<br>Dilayani: ${esc(s.replika)}</div><hr>
       ${b}<hr><div class="l tot"><span>TOTAL</span><span>${rp(s.total)}</span></div><hr><div class="c">Terima kasih, sampai ketemu lagi</div></div>
       <p><a href="/riwayat">&larr; Riwayat</a></p></div>`, 'riwayat'));
-  } catch (e) { res.status(404).send(halaman('<div class="msg err">Nota tidak ditemukan.</div>', 'riwayat')); }
+  } catch (e) {
+    res.status(404).send(halaman('<div class="msg err">Nota tidak ditemukan.</div>', 'riwayat'));
+  }
 });
 
 app.get('/health', (req, res) => res.json({ status: 'ok', replika: REPLIKA }));

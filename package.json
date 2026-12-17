@@ -2,9 +2,9 @@
   "name": "kedai-kopi",
   "version": "1.0.0",
   "description": "Kasir kedai kopi (nota di Object Storage S3)",
-  "main": "server.js",
+  "main": "index.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node index.js"
   },
   "dependencies": {
     "express": "^5.1.0",
