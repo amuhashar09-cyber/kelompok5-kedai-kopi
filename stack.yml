@@ -1,0 +1,85 @@
+services:
+  kasir:
+    image: maghfirah13/kedai-kopi:latest
+    environment:
+      - KASIR_PORT=3003
+      - KASIR_HOST=0.0.0.0
+      - AWS_ENDPOINT=http://rustfs:9000
+      - AWS_DEFAULT_REGION=us-east-1
+      - AWS_USE_PATH_STYLE_ENDPOINT=true
+      - AWS_BUCKET=kopi-nota
+      - AWS_ACCESS_KEY_FILE=/run/secrets/rustfs_access_key
+      - AWS_SECRET_KEY_FILE=/run/secrets/rustfs_secret_key
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+    ports:
+      - "3003:3003"
+    networks:
+      - kopi-net
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: any
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      - RUSTFS_ACCESS_KEY_FILE=/run/secrets/rustfs_access_key
+      - RUSTFS_SECRET_KEY_FILE=/run/secrets/rustfs_secret_key
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+    volumes:
+      - rustfs-data:/data
+    networks:
+      - kopi-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  rustfs-init:
+    image: minio/mc:latest
+    depends_on:
+      - rustfs
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+    networks:
+      - kopi-net
+    entrypoint: >
+      /bin/sh -c '
+      until mc alias set local http://rustfs:9000 "$$(cat /run/secrets/rustfs_access_key)" "$$(cat /run/secrets/rustfs_secret_key)"; do
+        sleep 2;
+      done;
+      mc mb -p local/kopi-nota || true;
+      exit 0;
+      '
+    deploy:
+      restart_policy:
+        condition: none
+
+secrets:
+  rustfs_access_key:
+    external: true
+  rustfs_secret_key:
+    external: true
+
+networks:
+  kopi-net:
+    external: true
+
+volumes:
+  rustfs-data:
